@@ -1,0 +1,53 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>Chat Room - {{ room_name }}</title>
+    <style>
+        #chat-log { width: 100%; height: 300px; overflow-y: scroll; border: 1px solid #ccc; padding: 5px; }
+        .message { margin-bottom: 5px; }
+        .timestamp { font-size: 0.8em; color: gray; }
+    </style>
+</head>
+<body>
+    <h1>Room: {{ room_name }}</h1>
+
+    <div id="chat-log"></div><br>
+    <input id="chat-message-input" type="text" size="80" placeholder="Type message...">
+    <button id="chat-message-submit">Send</button>
+
+    <script>
+        const roomName = "{{ room_name }}";
+        const protocol = window.location.protocol === 'https:' ? 'wss://' : 'ws://';
+        const chatSocket = new WebSocket(protocol + window.location.host + '/ws/chat/' + roomName + '/');
+
+        const chatLog = document.getElementById('chat-log');
+        const messageInput = document.getElementById('chat-message-input');
+        const messageSubmit = document.getElementById('chat-message-submit');
+
+        function addMessage(message, username="Ali") {
+            const time = new Date().toLocaleTimeString();
+            const div = document.createElement('div');
+            div.classList.add('message');
+            div.innerHTML = `<strong>${username}:</strong> ${message} <span class="timestamp">${time}</span>`;
+            chatLog.appendChild(div);
+            chatLog.scrollTop = chatLog.scrollHeight;
+        }
+
+        chatSocket.onmessage = function(e) {
+            const data = JSON.parse(e.data);
+            addMessage(data.message, data.username);
+        };
+
+        chatSocket.onclose = function(e) { console.error('Socket closed unexpectedly'); }
+
+        messageInput.addEventListener('keyup', e => { if (e.key === 'Enter') messageSubmit.click(); });
+        messageSubmit.addEventListener('click', () => {
+            const message = messageInput.value.trim();
+            if (message !== '') {
+                chatSocket.send(JSON.stringify({ 'message': message, 'username': 'Me' }));
+                messageInput.value = '';
+            }
+        });
+    </script>
+</body>
+</html>

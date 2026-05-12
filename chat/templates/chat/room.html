@@ -2,47 +2,208 @@
 <html>
 <head>
     <meta charset="utf-8"/>
-    <title>Room: {{ room_name }}</title>
+    <title>Chat Room</title>
+    <style>
+        * { box-sizing: border-box; margin: 0; padding: 0; }
+        body { font-family: Arial, sans-serif; background: #e5ddd5; height: 100vh; display: flex; flex-direction: column; }
+        .header { background: #075e54; color: white; padding: 12px 20px; display: flex; align-items: center; gap: 15px; }
+        .header h3 { flex: 1; }
+        .back-btn { background: none; border: none; color: white; font-size: 20px; cursor: pointer; }
+        #presence { font-size: 12px; color: #b2dfdb; }
+        #chat-log { flex: 1; overflow-y: auto; padding: 15px; display: flex; flex-direction: column; gap: 8px; }
+        .bubble { max-width: 65%; padding: 8px 12px; border-radius: 8px; font-size: 14px; }
+        .bubble.own { background: #dcf8c6; align-self: flex-end; border-radius: 8px 0 8px 8px; }
+        .bubble.other { background: white; align-self: flex-start; border-radius: 0 8px 8px 8px; }
+        .bubble .sender { font-size: 12px; font-weight: bold; color: #075e54; margin-bottom: 3px; }
+        .bubble .time { font-size: 11px; color: #999; text-align: right; margin-top: 3px; }
+        .bubble .receipt { font-size: 11px; color: #4fc3f7; }
+        .input-area { background: white; padding: 10px 15px; display: flex; gap: 10px; align-items: center; }
+        .input-area input[type=text] { flex: 1; padding: 10px; border: 1px solid #ddd; border-radius: 20px; outline: none; }
+        .send-btn { background: #075e54; color: white; border: none; padding: 10px 18px; border-radius: 20px; cursor: pointer; }
+        .file-btn { background: none; border: none; font-size: 22px; cursor: pointer; }
+        #file-input { display: none; }
+        .online-dot { width: 8px; height: 8px; background: #4caf50; border-radius: 50%; display: inline-block; margin-right: 4px; }
+    </style>
 </head>
 <body>
-    <h2>Chat Room: {{ room_name }}</h2>
-    <textarea id="chat-log" cols="100" rows="20" readonly></textarea><br>
-    <input id="chat-message-input" type="text" size="100"><br>
-    <input id="chat-message-submit" type="button" value="Send">
+<div class="header">
+    <button class="back-btn" onclick="window.location.href='/chat/home/'">←</button>
+    <div>
+        <h3 id="room-title">Loading...</h3>
+        <div id="presence"></div>
+    </div>
+</div>
 
-    <script>
-        const roomName = "{{ room_name }}";
+<div id="chat-log"></div>
 
-        const chatSocket = new WebSocket(
-    (window.location.protocol === 'https:' ? 'wss://' : 'ws://') +
-    window.location.host +
-    '/ws/chat/' + roomName + '/'
-);
+<div class="input-area">
+    <button class="file-btn" onclick="document.getElementById('file-input').click()">📎</button>
+    <input id="file-input" type="file" onchange="uploadFile(this)">
+    <input id="msg-input" type="text" placeholder="Type a message...">
+    <button class="send-btn" onclick="sendMessage()">Send</button>
+</div>
 
-        chatSocket.onmessage = function(e) {
-    const data = JSON.parse(e.data);
-    document.querySelector('#chat-log').value += (data.message + '\n');
-};
+<script>
+    const roomId = "{{ room_id }}";
+    const token = localStorage.getItem('access_token');
+    if (!token) { window.location.href = '/chat/'; }
 
-        chatSocket.onclose = function(e) {
-            console.error('Chat socket closed unexpectedly');
-        };
+    // decode user_id directly from JWT — don't rely on localStorage
+    let currentUserId = 0;
+    let currentUsername = localStorage.getItem('username') || '';
+    try {
+        const payload = JSON.parse(atob(token.split('.')[1]));
+        currentUserId = parseInt(payload.user_id);
+    } catch(e) {}
+    console.log('[ROOM] userId:', currentUserId, 'username:', currentUsername);
 
-        document.querySelector('#chat-message-input').focus();
-        document.querySelector('#chat-message-input').onkeyup = function(e) {
-            if (e.keyCode === 13) {  // enter
-                document.querySelector('#chat-message-submit').click();
+    const onlineUsers = {};
+
+    const ws = new WebSocket(
+        (location.protocol === 'https:' ? 'wss://' : 'ws://') +
+        location.host + '/ws/chat/' + roomId + '/?token=' + token
+    );
+
+    ws.onmessage = function(e) {
+        const data = JSON.parse(e.data);
+        if (data.type === 'message') {
+            appendMessage(data.message_id, data.username, data.sender_id, data.content, data.timestamp, null);
+            if (data.sender_id !== currentUserId)
+                ws.send(JSON.stringify({ type: 'read', message_id: data.message_id }));
+        } else if (data.type === 'presence') {
+            onlineUsers[data.user_id] = { username: data.username, online: data.is_online };
+            updatePresence();
+        } else if (data.type === 'read_receipt') {
+            const el = document.getElementById('receipt-' + data.message_id);
+            if (el) el.textContent = '✓✓ Read';
+        }
+    };
+
+    ws.onerror = (e) => console.error('[WS] Error:', e);
+    ws.onclose = (e) => {
+        console.error('[WS] Closed — code:', e.code, 'reason:', e.reason);
+        document.getElementById('presence').innerHTML = '⚠️ Disconnected — refresh page';
+    };
+    ws.onopen = () => console.log('[WS] Connected');
+
+    function appendMessage(id, username, senderId, content, timestamp, fileUrl) {
+        const log = document.getElementById('chat-log');
+        const isOwn = senderId === currentUserId;
+        const div = document.createElement('div');
+        div.className = 'bubble ' + (isOwn ? 'own' : 'other');
+        div.id = 'msg-' + id;
+        const time = timestamp ? new Date(timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '';
+        div.innerHTML = `
+            ${!isOwn ? `<div class="sender">${username}</div>` : ''}
+            <div>${fileUrl ? `<a href="${fileUrl}" target="_blank">📎 File</a>` : content}</div>
+            <div class="time">${time}${isOwn ? ` <span class="receipt" id="receipt-${id}"></span>` : ''}</div>
+        `;
+        log.appendChild(div);
+        log.scrollTop = log.scrollHeight;
+    }
+
+    function updatePresence() {
+        const online = Object.values(onlineUsers).filter(u => u.online).map(u => u.username);
+        document.getElementById('presence').innerHTML = online.length
+            ? `<span class="online-dot"></span>${online.join(', ')} online`
+            : 'No one online';
+    }
+
+    function sendMessage() {
+        const input = document.getElementById('msg-input');
+        if (!input.value.trim()) return;
+        if (ws.readyState !== WebSocket.OPEN) {
+            alert('Connection lost. Please refresh the page.');
+            return;
+        }
+        ws.send(JSON.stringify({ type: 'message', content: input.value }));
+        input.value = '';
+    }
+
+    document.getElementById('msg-input').onkeyup = e => { if (e.key === 'Enter') sendMessage(); };
+
+    async function uploadFile(input) {
+        const file = input.files[0];
+        if (!file) return;
+        const formData = new FormData();
+        formData.append('file', file);
+        const res = await fetch(`/chat/api/rooms/${roomId}/upload/`, {
+            method: 'POST',
+            headers: { 'Authorization': 'Bearer ' + token },
+            body: formData
+        });
+        const data = await res.json();
+        appendMessage(data.id, currentUsername, currentUserId, '', data.timestamp, data.file);
+    }
+
+    async function loadHistory() {
+        const res = await fetch(`/chat/api/rooms/${roomId}/messages/`, {
+            headers: { 'Authorization': 'Bearer ' + token }
+        });
+        const data = await res.json();
+        const messages = data.results || data;
+        messages.forEach(m => appendMessage(m.id, m.sender.username, m.sender.id, m.content, m.timestamp, m.file));
+
+        if (!currentUsername && messages.length) {
+            const mine = messages.find(m => m.sender.id === currentUserId);
+            if (mine) currentUsername = mine.sender.username;
+        }
+
+        // load room name from API
+        const roomRes = await fetch(`/chat/api/rooms/${roomId}/`, {
+            headers: { 'Authorization': 'Bearer ' + token }
+        });
+        const roomData = await roomRes.json();
+        document.getElementById('room-title').textContent = roomData.name || 'Chat';
+    }
+
+    loadHistory();
+    initFCM();
+
+    async function initFCM() {
+        try {
+            if (!('Notification' in window) || !('serviceWorker' in navigator)) return;
+            const { initializeApp, getApps } = await import('https://www.gstatic.com/firebasejs/10.12.0/firebase-app.js');
+            const { getMessaging, getToken, onMessage } = await import('https://www.gstatic.com/firebasejs/10.12.0/firebase-messaging.js');
+            const app = getApps().length === 0 ? initializeApp({
+                apiKey: "AIzaSyBjO51yW-NPzGWrGnm5x8gFsB222tKxyJI",
+                authDomain: "testing-ecb41.firebaseapp.com",
+                projectId: "testing-ecb41",
+                storageBucket: "testing-ecb41.firebasestorage.app",
+                messagingSenderId: "260370935778",
+                appId: "1:260370935778:web:9cee29afd5ddaea5a7d3bb"
+            }) : getApps()[0];
+            const messaging = getMessaging(app);
+            const permission = await Notification.requestPermission();
+            console.log('[FCM] Permission:', permission);
+            if (permission !== 'granted') return;
+            const swReg = await navigator.serviceWorker.register('/firebase-messaging-sw.js');
+            const fcmToken = await getToken(messaging, {
+                vapidKey: 'BKDtumBwiOplkBt45IQ9YLmvtxxIt5LYR6xfOLT2lutJpXTkmThJ8EmUWzQTfJmF6N5KJWqCP68hndUfHdL5OIY',
+                serviceWorkerRegistration: swReg
+            });
+            console.log('[FCM] Token:', fcmToken ? fcmToken.substring(0, 20) + '...' : 'NULL');
+            if (fcmToken) {
+                const res = await fetch('/chat/api/fcm-token/', {
+                    method: 'POST',
+                    headers: { 'Authorization': 'Bearer ' + token, 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ fcm_token: fcmToken })
+                });
+                console.log('[FCM] Token saved:', res.ok);
             }
-        };
-
-        document.querySelector('#chat-message-submit').onclick = function(e) {
-            const messageInputDom = document.querySelector('#chat-message-input');
-            const message = messageInputDom.value;
-            chatSocket.send(JSON.stringify({
-                'message': message
-            }));
-            messageInputDom.value = '';
-        };
-    </script>
+            // foreground notification — jab tab open ho
+            onMessage(messaging, (payload) => {
+                console.log('[FCM] Foreground message:', payload);
+                const title = payload.notification?.title || 'New Message';
+                const body = payload.notification?.body || '';
+                if (Notification.permission === 'granted') {
+                    new Notification(title, { body, icon: '/static/icon.png' });
+                }
+            });
+        } catch (e) {
+            console.error('[FCM] Error:', e);
+        }
+    }
+</script>
 </body>
 </html>

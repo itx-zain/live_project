@@ -1,0 +1,197 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <meta charset="utf-8"/>
+    <title>Live Chat - Home</title>
+    <style>
+        * { box-sizing: border-box; margin: 0; padding: 0; }
+        body { font-family: Arial, sans-serif; background: #f0f2f5; }
+        .container { max-width: 700px; margin: 30px auto; padding: 0 15px; }
+        .header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 20px; }
+        h2 { color: #075e54; }
+        .logout { background: none; border: 1px solid #075e54; color: #075e54; padding: 8px 16px; border-radius: 6px; cursor: pointer; }
+        .room-card { background: white; padding: 15px 20px; border-radius: 8px; margin-bottom: 10px; box-shadow: 0 1px 4px rgba(0,0,0,0.1); cursor: pointer; display: flex; justify-content: space-between; align-items: center; }
+        .room-card:hover { background: #f9f9f9; }
+        .room-name { font-weight: bold; color: #333; }
+        .room-type { font-size: 12px; color: #888; background: #eee; padding: 2px 8px; border-radius: 10px; }
+        .last-msg { font-size: 13px; color: #666; margin-top: 4px; }
+        .create-btn { background: #075e54; color: white; border: none; padding: 12px 20px; border-radius: 8px; cursor: pointer; width: 100%; margin-bottom: 20px; font-size: 15px; }
+        .modal { display: none; position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: rgba(0,0,0,0.5); justify-content: center; align-items: center; }
+        .modal.show { display: flex; }
+        .modal-box { background: white; padding: 30px; border-radius: 10px; width: 400px; max-height: 80vh; overflow-y: auto; }
+        .modal-box h3 { margin-bottom: 15px; }
+        .modal-box input, .modal-box select { width: 100%; padding: 10px; margin-bottom: 12px; border: 1px solid #ddd; border-radius: 6px; }
+        .modal-box button { width: 100%; padding: 10px; background: #075e54; color: white; border: none; border-radius: 6px; cursor: pointer; }
+        .cancel-btn { background: #ccc !important; color: #333 !important; margin-top: 8px; }
+        .user-item { display: flex; align-items: center; gap: 10px; padding: 8px; border: 1px solid #eee; border-radius: 6px; margin-bottom: 6px; cursor: pointer; }
+        .user-item.selected { background: #e8f5e9; border-color: #075e54; }
+        .empty { text-align: center; color: #888; padding: 40px; }
+    </style>
+</head>
+<body>
+<div class="container">
+    <div class="header">
+        <h2>💬 My Chats</h2>
+        <button class="logout" onclick="logout()">Logout</button>
+    </div>
+    <button class="create-btn" onclick="openModal()">+ New Chat Room</button>
+    <div id="rooms-list"></div>
+</div>
+
+<div class="modal" id="modal">
+    <div class="modal-box">
+        <h3>Create New Room</h3>
+        <input type="text" id="room-name" placeholder="Enter chat name (required)" required>
+        <div id="name-error" style="color:red;font-size:12px;margin-top:-8px;margin-bottom:8px;display:none;">Please enter a chat name</div>
+        <select id="room-type">
+            <option value="private">Private (One-on-One)</option>
+            <option value="group">Group</option>
+        </select>
+        <p style="margin-bottom:8px; font-size:13px; color:#555;">Select members:</p>
+        <div id="users-list"></div>
+        <button onclick="createRoom()">Create Room</button>
+        <button class="cancel-btn" onclick="closeModal()">Cancel</button>
+    </div>
+</div>
+
+<script>
+    const token = localStorage.getItem('access_token');
+    if (!token) window.location.href = '/chat/';
+
+    const selectedUsers = new Set();
+
+    async function loadRooms() {
+        const res = await fetch('/chat/api/rooms/', {
+            headers: { 'Authorization': 'Bearer ' + token }
+        });
+        if (res.status === 401) { window.location.href = '/chat/'; return; }
+        const data = await res.json();
+        const rooms = data.results || data;
+        const container = document.getElementById('rooms-list');
+        if (!rooms.length) {
+            container.innerHTML = '<div class="empty">No rooms yet. Create one!</div>';
+            return;
+        }
+        container.innerHTML = rooms.map(r => `
+            <div class="room-card" onclick="window.location.href='/chat/room/${r.id}/'">
+                <div>
+                    <div class="room-name">${r.name || 'Private Chat'}</div>
+                    <div class="last-msg">${r.last_message ? (r.last_message.content || '📎 File') : 'No messages yet'}</div>
+                </div>
+                <span class="room-type">${r.room_type}</span>
+            </div>
+        `).join('');
+    }
+
+    async function loadUsers() {
+        const res = await fetch('/chat/api/users/', {
+            headers: { 'Authorization': 'Bearer ' + token }
+        });
+        const data = await res.json();
+        const users = data.results || data;
+        const myId = parseInt(localStorage.getItem('user_id'));
+        document.getElementById('users-list').innerHTML = users
+            .filter(u => u.id !== myId)
+            .map(u => `<div class="user-item" id="user-${u.id}" onclick="toggleUser(${u.id})">👤 ${u.username}</div>`)
+            .join('');
+    }
+
+    function toggleUser(id) {
+        const el = document.getElementById('user-' + id);
+        if (selectedUsers.has(id)) { selectedUsers.delete(id); el.classList.remove('selected'); }
+        else { selectedUsers.add(id); el.classList.add('selected'); }
+    }
+
+    async function createRoom() {
+        const name = document.getElementById('room-name').value.trim();
+        const room_type = document.getElementById('room-type').value;
+        const errEl = document.getElementById('name-error');
+        if (!name) {
+            errEl.style.display = 'block';
+            document.getElementById('room-name').focus();
+            return;
+        }
+        errEl.style.display = 'none';
+        if (selectedUsers.size === 0) {
+            alert('Please select at least one member.');
+            return;
+        }
+        const res = await fetch('/chat/api/rooms/', {
+            method: 'POST',
+            headers: { 'Authorization': 'Bearer ' + token, 'Content-Type': 'application/json' },
+            body: JSON.stringify({ name, room_type, member_ids: [...selectedUsers] })
+        });
+        if (res.ok) { closeModal(); loadRooms(); }
+    }
+
+    function openModal() { document.getElementById('modal').classList.add('show'); loadUsers(); }
+    function closeModal() {
+        document.getElementById('modal').classList.remove('show');
+        document.getElementById('room-name').value = '';
+        document.getElementById('name-error').style.display = 'none';
+        selectedUsers.clear();
+    }
+    function logout() { localStorage.clear(); window.location.href = '/chat/'; }
+
+    loadRooms();
+    initFCM();
+
+    async function initFCM() {
+        try {
+            if (!('Notification' in window)) {
+                console.error('[FCM] Notifications not supported');
+                return;
+            }
+            const { initializeApp, getApps } = await import('https://www.gstatic.com/firebasejs/10.12.0/firebase-app.js');
+            const { getMessaging, getToken, onMessage } = await import('https://www.gstatic.com/firebasejs/10.12.0/firebase-messaging.js');
+
+            const firebaseConfig = {
+                apiKey: "AIzaSyBjO51yW-NPzGWrGnm5x8gFsB222tKxyJI",
+                authDomain: "testing-ecb41.firebaseapp.com",
+                projectId: "testing-ecb41",
+                storageBucket: "testing-ecb41.firebasestorage.app",
+                messagingSenderId: "260370935778",
+                appId: "1:260370935778:web:9cee29afd5ddaea5a7d3bb"
+            };
+
+            const app = getApps().length === 0 ? initializeApp(firebaseConfig) : getApps()[0];
+            const messaging = getMessaging(app);
+
+            const permission = await Notification.requestPermission();
+            console.log('[FCM] Permission:', permission);
+            if (permission !== 'granted') return;
+
+            const swReg = await navigator.serviceWorker.register('/firebase-messaging-sw.js');
+            console.log('[FCM] Service worker registered:', swReg.scope);
+
+            const fcmToken = await getToken(messaging, {
+                vapidKey: 'BKDtumBwiOplkBt45IQ9YLmvtxxIt5LYR6xfOLT2lutJpXTkmThJ8EmUWzQTfJmF6N5KJWqCP68hndUfHdL5OIY',
+                serviceWorkerRegistration: swReg
+            });
+
+            console.log('[FCM] Token:', fcmToken ? fcmToken.substring(0, 30) + '...' : 'NULL');
+
+            if (fcmToken) {
+                const res = await fetch('/chat/api/fcm-token/', {
+                    method: 'POST',
+                    headers: { 'Authorization': 'Bearer ' + token, 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ fcm_token: fcmToken })
+                });
+                console.log('[FCM] Token saved to server:', res.ok);
+            }
+            // foreground notification — jab tab open ho
+            onMessage(messaging, (payload) => {
+                console.log('[FCM] Foreground message:', payload);
+                const title = payload.notification?.title || 'New Message';
+                const body = payload.notification?.body || '';
+                if (Notification.permission === 'granted') {
+                    new Notification(title, { body, icon: '/static/icon.png' });
+                }
+            });
+        } catch (e) {
+            console.error('[FCM] Error:', e);
+        }
+    }
+</script>
+</body>
+</html>

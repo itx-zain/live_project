@@ -1,0 +1,353 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8"/>
+  <title>Atmosfire - Sign Up</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <style>
+    body { font-family: 'Inter', sans-serif; }
+
+    /* Animated background */
+    .bg-animated {
+      background: linear-gradient(135deg, #0f172a 0%, #1e1b4b 50%, #0f172a 100%);
+      background-size: 400% 400%;
+      animation: gradientShift 8s ease infinite;
+      min-height: 100vh;
+    }
+    @keyframes gradientShift {
+      0%   { background-position: 0% 50%; }
+      50%  { background-position: 100% 50%; }
+      100% { background-position: 0% 50%; }
+    }
+
+    /* Floating orbs */
+    .orb {
+      position: fixed;
+      border-radius: 50%;
+      filter: blur(80px);
+      opacity: 0.15;
+      pointer-events: none;
+      animation: float 6s ease-in-out infinite;
+    }
+    .orb-1 { width: 400px; height: 400px; background: #7c3aed; top: -100px; left: -100px; animation-delay: 0s; }
+    .orb-2 { width: 300px; height: 300px; background: #4f46e5; bottom: -80px; right: -80px; animation-delay: 2s; }
+    .orb-3 { width: 200px; height: 200px; background: #7c3aed; top: 50%; left: 50%; animation-delay: 4s; }
+    @keyframes float { 0%,100%{transform:translateY(0)} 50%{transform:translateY(-20px)} }
+
+    /* Card */
+    .signup-card {
+      background: rgba(30, 41, 59, 0.8);
+      backdrop-filter: blur(20px);
+      border: 1px solid rgba(124, 58, 237, 0.2);
+      border-radius: 24px;
+      box-shadow: 0 25px 50px rgba(0,0,0,0.5);
+    }
+
+    /* Input styles */
+    .inp {
+      width: 100%;
+      background: rgba(15, 23, 42, 0.6);
+      border: 1px solid rgba(124, 58, 237, 0.3);
+      border-radius: 12px;
+      padding: 12px 16px 12px 44px;
+      color: #f1f5f9;
+      font-size: 14px;
+      outline: none;
+      transition: border-color 0.2s, box-shadow 0.2s;
+    }
+    .inp:focus {
+      border-color: #7c3aed;
+      box-shadow: 0 0 0 3px rgba(124,58,237,0.15);
+    }
+    .inp::placeholder { color: #64748b; }
+    .inp-wrap { position: relative; }
+    .inp-icon { position: absolute; left: 14px; top: 50%; transform: translateY(-50%); font-size: 16px; pointer-events: none; }
+
+    /* Password toggle */
+    .pw-toggle { position: absolute; right: 14px; top: 50%; transform: translateY(-50%); cursor: pointer; font-size: 16px; color: #64748b; transition: color 0.2s; }
+    .pw-toggle:hover { color: #7c3aed; }
+
+    /* Submit button */
+    .btn-signup {
+      width: 100%;
+      background: linear-gradient(135deg, #7c3aed, #4f46e5);
+      color: white;
+      border: none;
+      border-radius: 12px;
+      padding: 13px;
+      font-size: 15px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: transform 0.15s, box-shadow 0.15s, opacity 0.15s;
+      box-shadow: 0 4px 20px rgba(124,58,237,0.4);
+    }
+    .btn-signup:hover { transform: translateY(-1px); box-shadow: 0 6px 24px rgba(124,58,237,0.5); }
+    .btn-signup:active { transform: translateY(0); }
+    .btn-signup:disabled { opacity: 0.6; cursor: not-allowed; transform: none; }
+
+    /* Error / success */
+    .alert { border-radius: 10px; padding: 10px 14px; font-size: 13px; display: none; }
+    .alert.show { display: flex; align-items: center; gap: 8px; }
+    .alert-error { background: rgba(239,68,68,0.15); border: 1px solid rgba(239,68,68,0.3); color: #fca5a5; }
+    .alert-success { background: rgba(34,197,94,0.15); border: 1px solid rgba(34,197,94,0.3); color: #86efac; }
+
+    /* Strength bar */
+    .strength-bar { height: 4px; border-radius: 2px; background: #334155; overflow: hidden; margin-top: 6px; }
+    .strength-fill { height: 100%; border-radius: 2px; transition: width 0.3s, background 0.3s; width: 0%; }
+
+    /* Logo pulse */
+    .logo-icon {
+      width: 64px; height: 64px; border-radius: 20px;
+      background: linear-gradient(135deg,#7c3aed,#4f46e5);
+      display: flex; align-items: center; justify-content: center;
+      font-size: 30px; margin: 0 auto 20px;
+      box-shadow: 0 8px 24px rgba(124,58,237,0.4);
+      animation: logoPulse 3s ease-in-out infinite;
+    }
+    @keyframes logoPulse { 0%,100%{box-shadow:0 8px 24px rgba(124,58,237,0.4)} 50%{box-shadow:0 8px 32px rgba(124,58,237,0.7)} }
+
+    /* Divider */
+    .divider { display: flex; align-items: center; gap: 12px; color: #475569; font-size: 12px; }
+    .divider::before, .divider::after { content:''; flex:1; height:1px; background:#334155; }
+
+    /* Loader spinner */
+    .spinner { display: inline-block; width: 18px; height: 18px; border: 2px solid rgba(255,255,255,0.3); border-top-color: white; border-radius: 50%; animation: spin 0.7s linear infinite; vertical-align: middle; margin-right: 8px; }
+    @keyframes spin { to { transform: rotate(360deg); } }
+  </style>
+</head>
+<body class="bg-animated flex items-center justify-center p-4">
+
+  <!-- Floating orbs -->
+  <div class="orb orb-1"></div>
+  <div class="orb orb-2"></div>
+  <div class="orb orb-3"></div>
+
+  <!-- Signup Card -->
+  <div class="signup-card w-full max-w-md p-8 relative z-10">
+
+    <!-- Logo -->
+    <div class="text-center mb-6">
+      <div class="logo-icon">🔥</div>
+      <h1 class="text-2xl font-bold text-white mb-1">Join Atmosfire</h1>
+      <p class="text-slate-400 text-sm">Create your account and start chatting</p>
+    </div>
+
+    <!-- Error Alert -->
+    <div class="alert alert-error mb-4" id="alert-error">
+      <span>⚠️</span>
+      <span id="error-msg">Something went wrong</span>
+    </div>
+
+    <!-- Success Alert -->
+    <div class="alert alert-success mb-4" id="alert-success">
+      <span>✅</span>
+      <span id="success-msg">Account created! Redirecting...</span>
+    </div>
+
+    <!-- Form -->
+    <form id="signup-form" onsubmit="handleSignup(event)" novalidate>
+
+      <!-- Username -->
+      <div class="mb-4">
+        <label class="text-slate-300 text-xs font-semibold mb-2 block">USERNAME</label>
+        <div class="inp-wrap">
+          <span class="inp-icon">👤</span>
+          <input id="username" type="text" class="inp" placeholder="Choose a username" autocomplete="username" required/>
+        </div>
+        <div class="text-red-400 text-xs mt-1 hidden" id="username-err"></div>
+      </div>
+
+      <!-- Email -->
+      <div class="mb-4">
+        <label class="text-slate-300 text-xs font-semibold mb-2 block">EMAIL</label>
+        <div class="inp-wrap">
+          <span class="inp-icon">✉️</span>
+          <input id="email" type="email" class="inp" placeholder="your@email.com" autocomplete="email"/>
+        </div>
+        <div class="text-red-400 text-xs mt-1 hidden" id="email-err"></div>
+      </div>
+
+      <!-- Password -->
+      <div class="mb-4">
+        <label class="text-slate-300 text-xs font-semibold mb-2 block">PASSWORD</label>
+        <div class="inp-wrap">
+          <span class="inp-icon">🔒</span>
+          <input id="password" type="password" class="inp" placeholder="Min 6 characters" autocomplete="new-password" oninput="checkStrength(this.value)" required/>
+          <span class="pw-toggle" onclick="togglePw('password', this)">👁️</span>
+        </div>
+        <!-- Password strength -->
+        <div class="strength-bar mt-2">
+          <div class="strength-fill" id="strength-fill"></div>
+        </div>
+        <div class="text-xs mt-1" id="strength-label" style="color:#64748b;"></div>
+        <div class="text-red-400 text-xs mt-1 hidden" id="password-err"></div>
+      </div>
+
+      <!-- Confirm Password -->
+      <div class="mb-6">
+        <label class="text-slate-300 text-xs font-semibold mb-2 block">CONFIRM PASSWORD</label>
+        <div class="inp-wrap">
+          <span class="inp-icon">🔐</span>
+          <input id="confirm-password" type="password" class="inp" placeholder="Repeat your password" autocomplete="new-password" required/>
+          <span class="pw-toggle" onclick="togglePw('confirm-password', this)">👁️</span>
+        </div>
+        <div class="text-red-400 text-xs mt-1 hidden" id="confirm-err"></div>
+      </div>
+
+      <!-- Submit -->
+      <button type="submit" class="btn-signup" id="signup-btn">
+        Create Account
+      </button>
+
+    </form>
+
+    <!-- Divider -->
+    <div class="divider my-5">or</div>
+
+    <!-- Login link -->
+    <p class="text-center text-sm text-slate-400">
+      Already have an account?
+      <a href="/chat/" class="text-violet-400 font-semibold hover:text-violet-300 transition ml-1">Sign In</a>
+    </p>
+
+  </div>
+
+<script>
+  // ── Password visibility toggle ──
+  function togglePw(inputId, btn) {
+    const inp = document.getElementById(inputId);
+    if (inp.type === 'password') { inp.type = 'text'; btn.textContent = '🙈'; }
+    else { inp.type = 'password'; btn.textContent = '👁️'; }
+  }
+
+  // ── Password strength checker ──
+  function checkStrength(val) {
+    const fill  = document.getElementById('strength-fill');
+    const label = document.getElementById('strength-label');
+    if (!val) { fill.style.width='0%'; label.textContent=''; return; }
+    let score = 0;
+    if (val.length >= 6)  score++;
+    if (val.length >= 10) score++;
+    if (/[A-Z]/.test(val)) score++;
+    if (/[0-9]/.test(val)) score++;
+    if (/[^A-Za-z0-9]/.test(val)) score++;
+
+    const levels = [
+      { w:'20%', c:'#ef4444', t:'Very weak' },
+      { w:'40%', c:'#f97316', t:'Weak' },
+      { w:'60%', c:'#eab308', t:'Fair' },
+      { w:'80%', c:'#22c55e', t:'Good' },
+      { w:'100%',c:'#16a34a', t:'Strong 💪' },
+    ];
+    const l = levels[Math.min(score, levels.length) - 1] || levels[0];
+    fill.style.width = l.w;
+    fill.style.background = l.c;
+    label.style.color = l.c;
+    label.textContent = l.t;
+  }
+
+  // ── Show / hide field error ──
+  function fieldErr(id, msg) {
+    const el = document.getElementById(id);
+    if (msg) { el.textContent = msg; el.classList.remove('hidden'); }
+    else { el.classList.add('hidden'); }
+  }
+
+  // ── Show alert ──
+  function showAlert(type, msg) {
+    document.getElementById('alert-error').classList.remove('show');
+    document.getElementById('alert-success').classList.remove('show');
+    if (type === 'error')   { document.getElementById('error-msg').textContent = msg;   document.getElementById('alert-error').classList.add('show'); }
+    if (type === 'success') { document.getElementById('success-msg').textContent = msg; document.getElementById('alert-success').classList.add('show'); }
+  }
+
+  // ── Validate form ──
+  function validate() {
+    const username = document.getElementById('username').value.trim();
+    const email    = document.getElementById('email').value.trim();
+    const password = document.getElementById('password').value;
+    const confirm  = document.getElementById('confirm-password').value;
+    let ok = true;
+
+    fieldErr('username-err', '');
+    fieldErr('email-err', '');
+    fieldErr('password-err', '');
+    fieldErr('confirm-err', '');
+
+    if (!username) { fieldErr('username-err', 'Username is required'); ok = false; }
+    else if (username.length < 3) { fieldErr('username-err', 'At least 3 characters'); ok = false; }
+    else if (/\s/.test(username)) { fieldErr('username-err', 'No spaces allowed'); ok = false; }
+
+    if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) { fieldErr('email-err', 'Invalid email format'); ok = false; }
+
+    if (!password) { fieldErr('password-err', 'Password is required'); ok = false; }
+    else if (password.length < 6) { fieldErr('password-err', 'At least 6 characters required'); ok = false; }
+
+    if (!confirm) { fieldErr('confirm-err', 'Please confirm your password'); ok = false; }
+    else if (password !== confirm) { fieldErr('confirm-err', 'Passwords do not match'); ok = false; }
+
+    return ok;
+  }
+
+  // ── Handle signup ──
+  async function handleSignup(e) {
+    e.preventDefault();
+    if (!validate()) return;
+
+    const btn = document.getElementById('signup-btn');
+    btn.disabled = true;
+    btn.innerHTML = '<span class="spinner"></span>Creating account...';
+    showAlert('', '');
+
+    const username = document.getElementById('username').value.trim();
+    const email    = document.getElementById('email').value.trim();
+    const password = document.getElementById('password').value;
+
+    try {
+      const res = await fetch('/chat/api/register/', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ username, email, password })
+      });
+
+      const data = await res.json();
+
+      if (res.ok) {
+        // Save tokens + username
+        localStorage.setItem('access_token', data.access);
+        localStorage.setItem('refresh_token', data.refresh);
+        localStorage.setItem('username', data.user?.username || username);
+
+        showAlert('success', '✅ Account created! Redirecting to chat...');
+        setTimeout(() => { window.location.href = '/chat/home/'; }, 1500);
+
+      } else {
+        // Show backend errors
+        let errMsg = 'Registration failed. Please try again.';
+        if (data.username)  errMsg = data.username[0];
+        else if (data.email)    errMsg = data.email[0];
+        else if (data.password) errMsg = data.password[0];
+        else if (data.detail)   errMsg = data.detail;
+        else if (typeof data === 'string') errMsg = data;
+
+        showAlert('error', errMsg);
+        btn.disabled = false;
+        btn.innerHTML = 'Create Account';
+      }
+    } catch (err) {
+      showAlert('error', 'Network error. Please check your connection.');
+      btn.disabled = false;
+      btn.innerHTML = 'Create Account';
+    }
+  }
+
+  // ── Auto-focus username ──
+  document.getElementById('username').focus();
+
+  // ── Enter key on any field triggers submit ──
+  document.querySelectorAll('.inp').forEach(inp => {
+    inp.addEventListener('keydown', e => { if (e.key === 'Enter') document.getElementById('signup-form').requestSubmit(); });
+  });
+</script>
+</body>
+</html>

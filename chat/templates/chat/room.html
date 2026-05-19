@@ -23,17 +23,69 @@
         .file-btn { background: none; border: none; font-size: 22px; cursor: pointer; }
         #file-input { display: none; }
         .online-dot { width: 8px; height: 8px; background: #4caf50; border-radius: 50%; display: inline-block; margin-right: 4px; }
+        #pinned-bar { background: #fff8e1; border-left: 4px solid #f9a825; padding: 8px 15px; font-size: 13px; display: none; cursor: pointer; flex-shrink: 0; }
+        #pinned-bar.visible { display: block; }
+        #pinned-bar span { font-weight: bold; color: #f9a825; margin-right: 6px; }
+        .msg-actions { display: none; position: absolute; right: 8px; top: 4px; gap: 4px; }
+        .bubble:hover .msg-actions { display: flex; }
+        .bubble { position: relative; }
+        .msg-actions button { background: none; border: none; cursor: pointer; font-size: 13px; padding: 2px 4px; border-radius: 4px; }
+        .msg-actions button:hover { background: rgba(0,0,0,0.08); }
+        .pinned-indicator { font-size: 11px; color: #f9a825; margin-top: 2px; }
+        #call-overlay { display:none; position:fixed; inset:0; background:rgba(0,0,0,0.88); z-index:1000; flex-direction:column; align-items:center; justify-content:center; color:white; gap:18px; }
+        #call-overlay.active { display:flex; }
+        #call-overlay h2 { font-size:20px; }
+        #call-timer-text { font-size:13px; color:#aaa; }
+        #remote-video { width:100%; max-width:480px; height:300px; border-radius:12px; background:#111; object-fit:cover; }
+        #local-video { position:absolute; bottom:130px; right:16px; width:110px; height:82px; border-radius:8px; border:2px solid white; object-fit:cover; background:#222; }
+        .call-btns { display:flex; gap:16px; }
+        .call-btns button { border:none; border-radius:50%; width:54px; height:54px; font-size:22px; cursor:pointer; }
+        #btn-end-call { background:#e53935; }
+        #btn-toggle-mic,#btn-toggle-cam { background:#444; }
+        #incoming-call { display:none; position:fixed; bottom:28px; left:50%; transform:translateX(-50%); background:#1a1a2e; color:white; padding:16px 24px; border-radius:16px; z-index:1001; text-align:center; box-shadow:0 4px 20px rgba(0,0,0,0.5); min-width:260px; }
+        #incoming-call.active { display:block; }
+        #incoming-label { margin-bottom:12px; font-size:14px; }
+        .ic-btns { display:flex; gap:14px; justify-content:center; }
+        .ic-btns button { border:none; border-radius:50%; width:48px; height:48px; font-size:20px; cursor:pointer; }
+        #btn-accept { background:#43a047; }
+        #btn-reject { background:#e53935; }
+        .call-header-btns button { background:rgba(255,255,255,0.15); border:none; color:white; border-radius:50%; width:34px; height:34px; font-size:15px; cursor:pointer; }
     </style>
 </head>
 <body>
 <div class="header">
     <button class="back-btn" onclick="window.location.href='/chat/home/'">←</button>
-    <div>
+    <div style="flex:1">
         <h3 id="room-title">Loading...</h3>
         <div id="presence"></div>
     </div>
+    <div class="call-header-btns" style="display:flex;gap:8px;">
+        <button onclick="startCall('audio')" title="Voice Call">📞</button>
+        <button onclick="startCall('video')" title="Video Call">📹</button>
+    </div>
 </div>
 
+<div id="incoming-call">
+    <p id="incoming-label">Incoming call...</p>
+    <div class="ic-btns">
+        <button id="btn-accept" onclick="acceptCall()">✅</button>
+        <button id="btn-reject" onclick="rejectCall()">❌</button>
+    </div>
+</div>
+
+<div id="call-overlay">
+    <h2 id="call-status-text">Calling...</h2>
+    <p id="call-timer-text"></p>
+    <video id="remote-video" autoplay playsinline></video>
+    <video id="local-video" autoplay playsinline muted></video>
+    <div class="call-btns">
+        <button id="btn-toggle-mic" onclick="toggleMic()">🎙️</button>
+        <button id="btn-toggle-cam" onclick="toggleCam()">📷</button>
+        <button id="btn-end-call" onclick="endCall()">📵</button>
+    </div>
+</div>
+
+<div id="pinned-bar" onclick="scrollToPinned()"><span>📌 Pinned:</span><span id="pinned-text"></span></div>
 <div id="chat-log"></div>
 
 <div class="input-area">
@@ -67,7 +119,7 @@
     ws.onmessage = function(e) {
         const data = JSON.parse(e.data);
         if (data.type === 'message') {
-            appendMessage(data.message_id, data.username, data.sender_id, data.content, data.timestamp, null);
+            appendMessage(data.message_id, data.username, data.sender_id, data.content, data.timestamp, getFileUrl(data.file), false, data.file_type || '');
             if (data.sender_id !== currentUserId)
                 ws.send(JSON.stringify({ type: 'read', message_id: data.message_id }));
         } else if (data.type === 'presence') {
@@ -76,6 +128,26 @@
         } else if (data.type === 'read_receipt') {
             const el = document.getElementById('receipt-' + data.message_id);
             if (el) el.textContent = '✓✓ Read';
+        } else if (data.type === 'call_request') {
+            if (data.sender_id !== currentUserId) handleIncomingCall(data);
+        } else if (data.type === 'call_accept') {
+            if (data.sender_id !== currentUserId) handleCallAccepted(data);
+        } else if (data.type === 'call_reject') {
+            if (data.sender_id !== currentUserId) handleCallRejected();
+        } else if (data.type === 'call_end') {
+            if (data.sender_id !== currentUserId) hideCallOverlay();
+        } else if (data.type === 'ice_candidate') {
+            if (data.sender_id !== currentUserId && pc) pc.addIceCandidate(new RTCIceCandidate(data.candidate)).catch(()=>{});
+        } else if (data.type === 'message_pinned') {
+            console.log('[PIN] event received:', data);
+            let content = data.content;
+            if (!content) {
+                const bubble = document.getElementById('msg-' + data.message_id);
+                if (bubble) content = bubble.querySelector('.msg-content')?.textContent || 'Message';
+            }
+            updatePinnedBar(data.message_id, data.pinned, content || 'Message');
+            const indicator = document.getElementById('pin-indicator-' + data.message_id);
+            if (indicator) indicator.textContent = data.pinned ? '📌 Pinned' : '';
         }
     };
 
@@ -86,20 +158,186 @@
     };
     ws.onopen = () => console.log('[WS] Connected');
 
-    function appendMessage(id, username, senderId, content, timestamp, fileUrl) {
+    let pinnedMessageId = null;
+
+    // ── CALL STATE ──
+    let pc = null, localStream = null, callType = 'video', isCaller = false;
+    let callStartTime = null, callTimerInterval = null, incomingData = null;
+    const ICE = { iceServers: [{ urls: 'stun:stun.l.google.com:19302' }] };
+
+    function makePC() {
+        if (pc) { pc.close(); }
+        pc = new RTCPeerConnection(ICE);
+        pc.onicecandidate = e => { if (e.candidate) ws.send(JSON.stringify({ type: 'ice_candidate', candidate: e.candidate })); };
+        pc.ontrack = e => { document.getElementById('remote-video').srcObject = e.streams[0]; };
+        pc.onconnectionstatechange = () => { if (['disconnected','failed','closed'].includes(pc.connectionState)) hideCallOverlay(); };
+    }
+
+    async function getMedia(type) {
+        localStream = await navigator.mediaDevices.getUserMedia(type === 'video' ? { video: true, audio: true } : { audio: true, video: false });
+        const lv = document.getElementById('local-video');
+        lv.srcObject = localStream;
+        lv.style.display = type === 'video' ? 'block' : 'none';
+    }
+
+    async function startCall(type) {
+        callType = type; isCaller = true;
+        showOverlay('Calling...');
+        makePC();
+        await getMedia(type);
+        localStream.getTracks().forEach(t => pc.addTrack(t, localStream));
+        const offer = await pc.createOffer();
+        await pc.setLocalDescription(offer);
+        ws.send(JSON.stringify({ type: 'call_request', call_type: callType, offer }));
+    }
+
+    function handleIncomingCall(data) {
+        incomingData = data;
+        const lbl = (data.call_type === 'video' ? '📹 Video' : '📞 Voice') + ' call from ' + data.username;
+        document.getElementById('incoming-label').textContent = lbl;
+        document.getElementById('incoming-call').classList.add('active');
+    }
+
+    async function acceptCall() {
+        document.getElementById('incoming-call').classList.remove('active');
+        callType = incomingData.call_type; isCaller = false;
+        showOverlay('Connected');
+        makePC();
+        await getMedia(callType);
+        localStream.getTracks().forEach(t => pc.addTrack(t, localStream));
+        await pc.setRemoteDescription(new RTCSessionDescription(incomingData.offer));
+        const answer = await pc.createAnswer();
+        await pc.setLocalDescription(answer);
+        ws.send(JSON.stringify({ type: 'call_accept', call_type: callType, answer }));
+        startTimer();
+    }
+
+    function rejectCall() {
+        document.getElementById('incoming-call').classList.remove('active');
+        ws.send(JSON.stringify({ type: 'call_reject', call_type: incomingData?.call_type || 'video' }));
+        incomingData = null;
+    }
+
+    async function handleCallAccepted(data) {
+        document.getElementById('call-status-text').textContent = 'Connected';
+        await pc.setRemoteDescription(new RTCSessionDescription(data.answer));
+        startTimer();
+    }
+
+    function handleCallRejected() {
+        hideCallOverlay();
+        alert('Call was declined.');
+    }
+
+    function endCall() {
+        const duration = callStartTime ? Math.floor((Date.now() - callStartTime) / 1000) : 0;
+        ws.send(JSON.stringify({ type: 'call_end', call_type: callType, duration }));
+        hideCallOverlay();
+    }
+
+    function hideCallOverlay() {
+        stopTimer();
+        document.getElementById('call-overlay').classList.remove('active');
+        document.getElementById('incoming-call').classList.remove('active');
+        if (localStream) { localStream.getTracks().forEach(t => t.stop()); localStream = null; }
+        if (pc) { pc.close(); pc = null; }
+        incomingData = null;
+    }
+
+    function showOverlay(txt) {
+        document.getElementById('call-status-text').textContent = txt;
+        document.getElementById('call-timer-text').textContent = '';
+        document.getElementById('call-overlay').classList.add('active');
+    }
+
+    function startTimer() {
+        callStartTime = Date.now();
+        callTimerInterval = setInterval(() => {
+            const s = Math.floor((Date.now() - callStartTime) / 1000);
+            document.getElementById('call-timer-text').textContent = Math.floor(s/60) + ':' + String(s%60).padStart(2,'0');
+        }, 1000);
+    }
+
+    function stopTimer() { clearInterval(callTimerInterval); callTimerInterval = null; callStartTime = null; }
+
+    function toggleMic() {
+        const t = localStream?.getAudioTracks()[0];
+        if (t) { t.enabled = !t.enabled; document.getElementById('btn-toggle-mic').textContent = t.enabled ? '🎙️' : '🔇'; }
+    }
+
+    function toggleCam() {
+        const t = localStream?.getVideoTracks()[0];
+        if (t) { t.enabled = !t.enabled; document.getElementById('btn-toggle-cam').textContent = t.enabled ? '📷' : '🚫'; }
+    }
+
+    function getFileUrl(filePath) {
+        if (!filePath) return null;
+        if (filePath.startsWith('http')) return filePath;
+        return location.origin + (filePath.startsWith('/') ? '' : '/media/') + filePath;
+    }
+
+    function appendMessage(id, username, senderId, content, timestamp, fileUrl, isPinned, fileType) {
         const log = document.getElementById('chat-log');
         const isOwn = senderId === currentUserId;
         const div = document.createElement('div');
         div.className = 'bubble ' + (isOwn ? 'own' : 'other');
         div.id = 'msg-' + id;
         const time = timestamp ? new Date(timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '';
+
+        let mediaHtml = '';
+        if (fileUrl) {
+            const ft = (fileType || '').toLowerCase();
+            if (ft === 'audio') {
+                mediaHtml = `<audio controls src="${fileUrl}" style="max-width:220px;"></audio>`;
+            } else if (ft === 'video') {
+                mediaHtml = `<video controls src="${fileUrl}" style="max-width:220px;border-radius:6px;"></video>`;
+            } else if (ft === 'image') {
+                mediaHtml = `<img src="${fileUrl}" style="max-width:220px;border-radius:6px;" />`;
+            } else {
+                mediaHtml = `<a href="${fileUrl}" target="_blank">📎 File</a>`;
+            }
+        } else {
+            mediaHtml = content;
+        }
+
         div.innerHTML = `
             ${!isOwn ? `<div class="sender">${username}</div>` : ''}
-            <div>${fileUrl ? `<a href="${fileUrl}" target="_blank">📎 File</a>` : content}</div>
+            <div class="msg-content">${mediaHtml}</div>
             <div class="time">${time}${isOwn ? ` <span class="receipt" id="receipt-${id}"></span>` : ''}</div>
+            <div class="pinned-indicator" id="pin-indicator-${id}">${isPinned ? '📌 Pinned' : ''}</div>
+            <div class="msg-actions">
+                <button onclick="pinMessage(${id})" title="Pin">📌</button>
+            </div>
         `;
         log.appendChild(div);
         log.scrollTop = log.scrollHeight;
+        if (isPinned) updatePinnedBar(id, true, fileUrl ? '📎 File' : content);
+    }
+
+    function pinMessage(messageId) {
+        ws.send(JSON.stringify({ type: 'pin_message', message_id: messageId }));
+    }
+
+    function updatePinnedBar(messageId, isPinned, content) {
+        const bar = document.getElementById('pinned-bar');
+        const text = document.getElementById('pinned-text');
+        if (isPinned) {
+            pinnedMessageId = messageId;
+            const preview = (content || 'Message').trim();
+            text.textContent = preview.length > 50 ? preview.substring(0, 50) + '...' : preview;
+            bar.classList.add('visible');
+        } else {
+            if (pinnedMessageId === messageId) {
+                pinnedMessageId = null;
+                bar.classList.remove('visible');
+            }
+        }
+    }
+
+    function scrollToPinned() {
+        if (!pinnedMessageId) return;
+        const el = document.getElementById('msg-' + pinnedMessageId);
+        if (el) el.scrollIntoView({ behavior: 'smooth', block: 'center' });
     }
 
     function updatePresence() {
@@ -133,7 +371,7 @@
             body: formData
         });
         const data = await res.json();
-        appendMessage(data.id, currentUsername, currentUserId, '', data.timestamp, data.file);
+        appendMessage(data.id, currentUsername, currentUserId, '', data.timestamp, getFileUrl(data.file), false, data.file_type);
     }
 
     async function loadHistory() {
@@ -142,7 +380,7 @@
         });
         const data = await res.json();
         const messages = data.results || data;
-        messages.forEach(m => appendMessage(m.id, m.sender.username, m.sender.id, m.content, m.timestamp, m.file));
+        messages.forEach(m => appendMessage(m.id, m.sender.username, m.sender.id, m.content, m.timestamp, getFileUrl(m.file), m.is_pinned, m.file_type));
 
         if (!currentUsername && messages.length) {
             const mine = messages.find(m => m.sender.id === currentUserId);
